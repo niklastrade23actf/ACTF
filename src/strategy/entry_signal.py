@@ -69,6 +69,9 @@ def compute_entry_signals(
 
     # Layer 4: MACD crossover — directional momentum confirmation
     macd = ta.macd(df["close"], fast=12, slow=26, signal=9)
+    if macd is None:
+        df["signal"] = None
+        return df
     df["macd_line"]   = macd["MACD_12_26_9"]
     df["macd_signal"] = macd["MACDs_12_26_9"]
     df["macd_x_up"]   = (
@@ -85,8 +88,8 @@ def compute_entry_signals(
     df["break_up"]   = df["close"] > df["resistance"]
     df["break_down"] = df["close"] < df["support"]
 
-    # Layer 6: Volume spike vs 20-bar rolling average
-    df["vol_avg"]   = df["volume"].rolling(20).mean()
+    # Layer 6: Volume spike vs 20-bar rolling average (shift(1) avoids self-inclusion bias)
+    df["vol_avg"]   = df["volume"].rolling(20).mean().shift(1)
     df["vol_spike"] = df["volume"] > df["vol_avg"] * vol_multiplier
 
     def _signal(row) -> Optional[str]:

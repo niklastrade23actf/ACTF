@@ -2,7 +2,8 @@ import pandas as pd
 import numpy as np
 from src.strategy.entry_signal import compute_entry_signals
 
-def _make_1h_df(n=200, trend="up"):
+def _make_1h_df(n=200, trend="up", seed=42):
+    np.random.seed(seed)
     dates = pd.date_range("2023-01-01", periods=n, freq="1h", tz="UTC")
     close = np.linspace(100, 150, n) if trend == "up" else np.linspace(150, 100, n)
     close = close + np.random.randn(n) * 0.3

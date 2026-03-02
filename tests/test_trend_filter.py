@@ -2,7 +2,8 @@ import pandas as pd
 import numpy as np
 from src.strategy.trend_filter import compute_trend
 
-def _make_trending_df(n=300, direction="up"):
+def _make_trending_df(n=300, direction="up", seed=42):
+    np.random.seed(seed)
     dates = pd.date_range("2023-01-01", periods=n, freq="4h", tz="UTC")
     close = np.linspace(100, 200, n) if direction == "up" else np.linspace(200, 100, n)
     close = close + np.random.randn(n) * 0.3

@@ -27,18 +27,15 @@ def compute_trend(df_4h: pd.DataFrame, adx_threshold: float = 25.0) -> pd.Series
     df["ema200"] = ta.ema(df["close"], length=200)
 
     adx_df = ta.adx(df["high"], df["low"], df["close"], length=14)
+    if adx_df is None:
+        return pd.Series("neutral", index=df_4h.index, name="trend")
     df["adx"] = adx_df["ADX_14"]
 
-    def classify(row):
-        if pd.isna(row["ema200"]) or pd.isna(row["adx"]):
-            return "neutral"
-        strong = row["adx"] > adx_threshold
-        bull   = row["ema21"] > row["ema50"] > row["ema200"]
-        bear   = row["ema21"] < row["ema50"] < row["ema200"]
-        if strong and bull:
-            return "long"
-        if strong and bear:
-            return "short"
-        return "neutral"
-
-    return df.apply(classify, axis=1)
+    valid  = df["ema200"].notna() & df["adx"].notna()
+    strong = valid & (df["adx"] > adx_threshold)
+    bull   = (df["ema21"] > df["ema50"]) & (df["ema50"] > df["ema200"])
+    bear   = (df["ema21"] < df["ema50"]) & (df["ema50"] < df["ema200"])
+    result = pd.Series("neutral", index=df_4h.index, name="trend")
+    result[strong & bull] = "long"
+    result[strong & bear] = "short"
+    return result

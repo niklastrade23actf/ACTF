@@ -100,6 +100,10 @@ def build_trade_setup(
     Returns:
         TradeSetup dataclass, or None if the trade is blocked.
     """
+    if direction not in ("long", "short"):
+        logger.warning("Invalid direction '%s' for %s — skipping", direction, symbol)
+        return None
+
     if open_trades_count >= max_open_trades:
         return None
 
@@ -142,6 +146,7 @@ def build_trade_setup(
         scale              = (account_balance * max_margin_pct) / margin_required
         position_size_usdt *= scale
         margin_required    = account_balance * max_margin_pct
+        risk_amount        = round(position_size_usdt * stop_pct, 4)  # actual risk after scaling
 
     return TradeSetup(
         symbol=symbol,
