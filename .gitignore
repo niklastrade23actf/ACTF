@@ -5,3 +5,9 @@ __pycache__/
 *.parquet
 data/equity_curve.csv
 data/backtest_trades.csv
+.DS_Store
+.pytest_cache/
+.claude/
+.venv/
+venv/
+*.log
