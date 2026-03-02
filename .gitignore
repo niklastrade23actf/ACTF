@@ -1,0 +1,7 @@
+data/historical/
+.env
+__pycache__/
+*.pyc
+*.parquet
+data/equity_curve.csv
+data/backtest_trades.csv
