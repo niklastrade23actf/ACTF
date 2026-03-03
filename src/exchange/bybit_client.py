@@ -3,7 +3,7 @@ Bybit CCXT client for the ACTF trading bot.
 
 Wraps CCXT's Bybit connector with typed methods for balance queries,
 order placement, position management, and live OHLCV fetching.
-All exceptions are caught and logged; methods return None on failure
+All exceptions are caught and logged; methods return None or empty DataFrame on failure
 so callers never need bare try/except.
 """
 import ccxt
@@ -33,6 +33,7 @@ class BybitClient:
                 "adjustForTimeDifference": True,
             },
         })
+        # Safety default: testnet ON unless explicitly disabled in .env
         if testnet or os.getenv("BYBIT_TESTNET", "true").lower() == "true":
             self.exchange.set_sandbox_mode(True)
             logger.info("BybitClient: testnet mode active")
@@ -50,11 +51,13 @@ class BybitClient:
 
     # ── Orders ─────────────────────────────────────────────────────────
 
-    def set_leverage(self, symbol: str, leverage: int) -> None:
+    def set_leverage(self, symbol: str, leverage: int) -> bool:
         try:
             self.exchange.set_leverage(leverage, symbol)
+            return True
         except Exception as exc:
-            logger.warning("set_leverage %s %dx: %s", symbol, leverage, exc)
+            logger.error("set_leverage %s %dx: %s", symbol, leverage, exc)
+            return False
 
     def open_trade(self, setup: TradeSetup) -> Optional[Dict]:
         """
@@ -62,7 +65,9 @@ class BybitClient:
         Returns the order dict on success, None on failure.
         """
         try:
-            self.set_leverage(setup.symbol, setup.leverage)
+            if not self.set_leverage(setup.symbol, setup.leverage):
+                logger.error("open_trade aborted: leverage set failed for %s", setup.symbol)
+                return None
             side = "buy" if setup.direction == "long" else "sell"
             qty  = round(setup.position_size_usdt / setup.entry_price, 6)
             order = self.exchange.create_order(
@@ -72,6 +77,8 @@ class BybitClient:
                 amount=qty,
                 params={
                     "stopLoss": {"triggerPrice": setup.stop_loss, "type": "market"},
+                    # NOTE: Only tp2 is set as exchange takeProfit. TP1 (50% close) is managed
+                    # programmatically by the bot loop polling positions against setup.tp1.
                     "takeProfit": {"triggerPrice": setup.tp2, "type": "market"},
                 },
             )
@@ -99,6 +106,7 @@ class BybitClient:
 
     def close_half_position(self, symbol: str, direction: str, qty: float) -> Optional[Dict]:
         """Close 50% of a position at TP1."""
+        logger.info("close_half_position %s %s qty=%.6f", symbol, direction, qty / 2)
         return self.close_position(symbol, direction, qty / 2)
 
     # ── Positions ──────────────────────────────────────────────────────
