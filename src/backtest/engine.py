@@ -168,12 +168,25 @@ def run_backtest(
     all_trades:  List[BacktestTrade] = []
     equity_points: List[dict] = []
 
-    # Pre-compute 4h trend series for all symbols (expensive — done once)
+    # ── Pre-compute 4h trend series (once per symbol) ─────────────────
     logger.info("Pre-computing trend series for %d symbols...", len(data_4h))
     trend_cache = {
         sym: compute_trend(df, adx_threshold)
         for sym, df in data_4h.items()
     }
+
+    # ── Pre-compute entry signals (once per symbol, not per bar) ──────
+    # This converts the O(n²) "growing-slice" approach to O(n).
+    # Pre-computing on the full dataset is correct: all indicators (RSI,
+    # MACD, key levels, volume) only look backward — shift(1) guards are
+    # already in place.  We store separate Series for "long" and "short"
+    # mode and look up the signal for the current bar inside the loop.
+    logger.info("Pre-computing entry signals for %d symbols...", len(data_1h))
+    signal_long:  dict = {}
+    signal_short: dict = {}
+    for sym, df in data_1h.items():
+        signal_long[sym]  = compute_entry_signals(df, "long")["signal"]
+        signal_short[sym] = compute_entry_signals(df, "short")["signal"]
 
     # Unified timeline: all 1h timestamps across all symbols, sorted
     all_ts = sorted(set().union(*[set(df.index) for df in data_1h.values()]))
@@ -231,18 +244,18 @@ def run_backtest(
                 continue
             trend = trend_val
 
-            # 1h signals on data up to this timestamp (no future data)
-            df_1h_slice = data_1h[symbol].loc[:ts]
-            if len(df_1h_slice) < 60:   # minimum bars needed for all indicators
-                continue
-
-            signals = compute_entry_signals(df_1h_slice, trend)
-            sig = signals["signal"].iloc[-1]
-            # pandas returns NaN (float) not Python None when apply() returns None
+            # Look up pre-computed signal for this bar (O(1) vs O(n) slice recompute)
+            sig_series = signal_long[symbol] if trend == "long" else signal_short[symbol]
+            sig = sig_series.get(ts)          # None if ts not in index
             if not isinstance(sig, str):
                 continue
 
-            entry_price = float(df_1h_slice["close"].iloc[-1])
+            # Also need enough historical bars for ATR-based position sizing
+            df_1h_slice = data_1h[symbol].loc[:ts]
+            if len(df_1h_slice) < 60:
+                continue
+
+            entry_price = float(data_1h[symbol].at[ts, "close"])
             setup = build_trade_setup(
                 symbol, sig, entry_price, df_1h_slice,
                 balance, len(open_trades), atr_multiplier,
