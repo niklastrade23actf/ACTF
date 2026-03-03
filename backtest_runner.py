@@ -1,0 +1,95 @@
+# backtest_runner.py
+"""
+Run a 5-year backtest on all 10 pairs.
+If results fail go-live gates, auto-optimize parameters and re-run.
+Usage: python backtest_runner.py
+"""
+import itertools
+import logging
+import csv
+from pathlib import Path
+from src.data.fetcher import fetch_all_pairs
+from src.backtest.engine import run_backtest, BacktestResult
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logger = logging.getLogger(__name__)
+
+PARAM_GRID = {
+    "atr_multiplier": [1.0, 1.5, 2.0, 2.5],
+    "adx_threshold":  [20.0, 25.0, 30.0],
+}
+
+
+def _score(r: BacktestResult) -> float:
+    """Weighted score to rank parameter sets. Higher is better."""
+    return r.sharpe + r.profit_factor + r.annual_return - abs(r.max_drawdown) * 2
+
+
+def _save(result: BacktestResult) -> None:
+    Path("data").mkdir(exist_ok=True)
+
+    # Equity curve CSV
+    with open("data/equity_curve.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["timestamp", "equity"])
+        for ts, eq in result.equity_curve.items():
+            w.writerow([ts, round(eq, 4)])
+
+    # Trade log CSV
+    with open("data/backtest_trades.csv", "w", newline="") as f:
+        fieldnames = ["symbol","direction","entry_time","exit_time",
+                      "entry_price","exit_price","pnl","status","leverage"]
+        w = csv.DictWriter(f, fieldnames=fieldnames)
+        w.writeheader()
+        for t in result.trades:
+            w.writerow({
+                "symbol": t.symbol, "direction": t.direction,
+                "entry_time": t.entry_time, "exit_time": t.exit_time,
+                "entry_price": round(t.entry_price, 4),
+                "exit_price": round(t.exit_price, 4) if t.exit_price else "",
+                "pnl": round(t.pnl, 4), "status": t.status,
+                "leverage": t.leverage,
+            })
+    logger.info("Saved equity_curve.csv and backtest_trades.csv (%d trades)", len(result.trades))
+
+
+def main() -> None:
+    logger.info("Fetching 5yr OHLCV for all 10 pairs (cached after first run)...")
+    data_1h = fetch_all_pairs("1h", since="2020-01-01")
+    data_4h = fetch_all_pairs("4h", since="2020-01-01")
+
+    logger.info("Running backtest with default parameters...")
+    result = run_backtest(data_4h, data_1h)
+    logger.info(result.summary())
+
+    if result.passes_gates():
+        logger.info("READY FOR LIVE TRADING")
+        _save(result)
+        return
+
+    logger.info("Gates failed — running parameter optimization...")
+    best_result = result
+    best_params: dict = {"atr_multiplier": 1.5, "adx_threshold": 25.0}
+
+    keys = list(PARAM_GRID.keys())
+    combos = list(itertools.product(*PARAM_GRID.values()))
+    for i, combo in enumerate(combos, 1):
+        params = dict(zip(keys, combo))
+        logger.info("[%d/%d] Testing %s", i, len(combos), params)
+        r = run_backtest(data_4h, data_1h, **params)
+        logger.info("  %s", r.summary())
+        if _score(r) > _score(best_result):
+            best_result = r
+            best_params = params
+
+    logger.info("Best parameters: %s", best_params)
+    logger.info(best_result.summary())
+    if best_result.passes_gates():
+        logger.info("OPTIMIZED — READY FOR LIVE TRADING")
+    else:
+        logger.warning("Best result still does not pass all gates. Review strategy.")
+    _save(best_result)
+
+
+if __name__ == "__main__":
+    main()
