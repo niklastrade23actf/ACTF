@@ -226,9 +226,10 @@ def run_backtest(
             ts_4h_idx = trend_cache[symbol].index[trend_cache[symbol].index <= ts]
             if len(ts_4h_idx) == 0:
                 continue
-            trend = str(trend_cache[symbol].loc[ts_4h_idx[-1]])
-            if trend == "neutral":
+            trend_val = trend_cache[symbol].loc[ts_4h_idx[-1]]
+            if not isinstance(trend_val, str) or trend_val == "neutral":
                 continue
+            trend = trend_val
 
             # 1h signals on data up to this timestamp (no future data)
             df_1h_slice = data_1h[symbol].loc[:ts]
@@ -237,7 +238,8 @@ def run_backtest(
 
             signals = compute_entry_signals(df_1h_slice, trend)
             sig = signals["signal"].iloc[-1]
-            if sig is None:
+            # pandas returns NaN (float) not Python None when apply() returns None
+            if not isinstance(sig, str):
                 continue
 
             entry_price = float(df_1h_slice["close"].iloc[-1])

@@ -19,8 +19,15 @@ PAIRS = [
 MAX_RETRIES = 3
 
 
-def _make_exchange() -> ccxt.bybit:
-    return ccxt.bybit({"enableRateLimit": True})
+def _make_exchange() -> ccxt.Exchange:
+    """
+    Use Binance USDT-M futures for historical data — it has full 5yr+ history.
+    Bybit is used only for live order execution (BybitClient).
+    """
+    return ccxt.binance({
+        "enableRateLimit": True,
+        "options": {"defaultType": "future"},
+    })
 
 
 # Critical 2: retry with exponential backoff

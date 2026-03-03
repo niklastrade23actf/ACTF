@@ -163,7 +163,8 @@ def run_strategy() -> None:
         # Entry signal (1h, 6-layer)
         signals = compute_entry_signals(df_1h, trend)
         sig = signals["signal"].iloc[-1]
-        if sig is None:
+        # pandas returns NaN (float) not Python None when apply() returns None
+        if not isinstance(sig, str):
             continue
 
         # Risk / position sizing
