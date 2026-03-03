@@ -14,29 +14,41 @@ from src.backtest.engine import run_backtest, BacktestResult
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
+_ROOT = Path(__file__).parent
+DATA_DIR = _ROOT / "data"
+
 PARAM_GRID = {
     "atr_multiplier": [1.0, 1.5, 2.0, 2.5],
     "adx_threshold":  [20.0, 25.0, 30.0],
 }
 
+DEFAULT_PARAMS = {"atr_multiplier": 1.5, "adx_threshold": 25.0}
 
+
+# Score weights: +Sharpe, +PF, +AnnRet penalised by 2× drawdown magnitude
 def _score(r: BacktestResult) -> float:
     """Weighted score to rank parameter sets. Higher is better."""
     return r.sharpe + r.profit_factor + r.annual_return - abs(r.max_drawdown) * 2
 
 
 def _save(result: BacktestResult) -> None:
-    Path("data").mkdir(exist_ok=True)
+    DATA_DIR.mkdir(exist_ok=True)
 
     # Equity curve CSV
-    with open("data/equity_curve.csv", "w", newline="") as f:
+    equity_path = DATA_DIR / "equity_curve.csv"
+    if equity_path.exists():
+        logger.warning("Overwriting existing %s", equity_path.name)
+    with open(equity_path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["timestamp", "equity"])
         for ts, eq in result.equity_curve.items():
             w.writerow([ts, round(eq, 4)])
 
     # Trade log CSV
-    with open("data/backtest_trades.csv", "w", newline="") as f:
+    trades_path = DATA_DIR / "backtest_trades.csv"
+    if trades_path.exists():
+        logger.warning("Overwriting existing %s", trades_path.name)
+    with open(trades_path, "w", newline="") as f:
         fieldnames = ["symbol","direction","entry_time","exit_time",
                       "entry_price","exit_price","pnl","status","leverage"]
         w = csv.DictWriter(f, fieldnames=fieldnames)
@@ -69,12 +81,15 @@ def main() -> None:
 
     logger.info("Gates failed — running parameter optimization...")
     best_result = result
-    best_params: dict = {"atr_multiplier": 1.5, "adx_threshold": 25.0}
+    best_params: dict = DEFAULT_PARAMS.copy()
 
     keys = list(PARAM_GRID.keys())
     combos = list(itertools.product(*PARAM_GRID.values()))
     for i, combo in enumerate(combos, 1):
         params = dict(zip(keys, combo))
+        if params == DEFAULT_PARAMS:
+            logger.info("[%d/%d] Skipping default params %s (already tested)", i, len(combos), params)
+            continue
         logger.info("[%d/%d] Testing %s", i, len(combos), params)
         r = run_backtest(data_4h, data_1h, **params)
         logger.info("  %s", r.summary())
