@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ACTF Bot Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0d1117;
+      --surface:   #161b22;
+      --border:    #30363d;
+      --text:      #c9d1d9;
+      --muted:     #8b949e;
+      --green:     #3fb950;
+      --red:       #f85149;
+      --accent:    #58a6ff;
+      --badge-bg:  #1f6feb;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      font-size: 14px;
+      min-height: 100vh;
+      padding: 0 0 40px;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    header h1 {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: var(--accent);
+    }
+
+    .badge-live {
+      background: var(--badge-bg);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      padding: 2px 8px;
+      border-radius: 10px;
+      text-transform: uppercase;
+    }
+
+    #last-updated {
+      margin-left: auto;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    /* ── Main layout ── */
+    main {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
+    section { margin-bottom: 32px; }
+
+    h2 {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    /* ── Stats cards ── */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 12px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 16px;
+    }
+
+    .card .label {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      margin-bottom: 8px;
+    }
+
+    .card .value {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .card .value.positive { color: var(--green); }
+    .card .value.negative { color: var(--red); }
+
+    /* ── Chart ── */
+    .chart-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 16px;
+      position: relative;
+      height: 260px;
+    }
+
+    /* ── Tables ── */
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    thead th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--muted);
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+
+    tbody tr:hover { background: rgba(255,255,255,0.03); }
+
+    tbody td {
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    tbody tr:last-child td { border-bottom: none; }
+
+    .dir-long  { color: var(--green); font-weight: 700; }
+    .dir-short { color: var(--red);   font-weight: 700; }
+
+    .pnl-pos { color: var(--green); }
+    .pnl-neg { color: var(--red); }
+
+    .status-win  { color: var(--green); }
+    .status-loss { color: var(--red); }
+
+    .empty-row td {
+      color: var(--muted);
+      font-style: italic;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>ACTF Bot</h1>
+  <span class="badge-live">live</span>
+  <span id="last-updated">--</span>
+</header>
+
+<main>
+
+  <!-- Stats Cards -->
+  <section id="section-stats">
+    <h2>Performance</h2>
+    <div class="stats-grid">
+      <div class="card">
+        <div class="label">Balance</div>
+        <div class="value" id="stat-balance">--</div>
+      </div>
+      <div class="card">
+        <div class="label">Daily PnL</div>
+        <div class="value" id="stat-daily-pnl">--</div>
+      </div>
+      <div class="card">
+        <div class="label">Win Rate</div>
+        <div class="value" id="stat-win-rate">--</div>
+      </div>
+      <div class="card">
+        <div class="label">Sharpe</div>
+        <div class="value" id="stat-sharpe">--</div>
+      </div>
+      <div class="card">
+        <div class="label">Max DD</div>
+        <div class="value" id="stat-max-dd">--</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Equity Curve -->
+  <section id="section-equity">
+    <h2>Equity Curve</h2>
+    <div class="chart-wrap">
+      <canvas id="equity-chart"></canvas>
+    </div>
+  </section>
+
+  <!-- Open Positions -->
+  <section id="section-positions">
+    <h2>Open Positions</h2>
+    <div class="table-wrap">
+      <table id="positions-table">
+        <thead>
+          <tr>
+            <th>Pair</th>
+            <th>Dir</th>
+            <th>Entry</th>
+            <th>SL</th>
+            <th>TP1</th>
+            <th>TP2</th>
+          </tr>
+        </thead>
+        <tbody id="positions-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Recent Trades -->
+  <section id="section-trades">
+    <h2>Recent Trades</h2>
+    <div class="table-wrap">
+      <table id="trades-table">
+        <thead>
+          <tr>
+            <th>Pair</th>
+            <th>Dir</th>
+            <th>Entry</th>
+            <th>Exit</th>
+            <th>PnL</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="trades-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+</main>
+
+<script>
+  "use strict";
+
+  // ── Equity chart setup ─────────────────────────────────────────────────────
+  const ctx = document.getElementById("equity-chart").getContext("2d");
+  const equityChart = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: [],
+      datasets: [{
+        data: [],
+        borderColor: "#3fb950",
+        backgroundColor: "rgba(63,185,80,0.08)",
+        borderWidth: 2,
+        pointRadius: 0,
+        tension: 0.3,
+        fill: true,
+      }]
+    },
+    options: {
+      animation: false,
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: {
+          ticks: { color: "#8b949e", maxTicksLimit: 8, maxRotation: 0 },
+          grid:  { color: "#21262d" },
+        },
+        y: {
+          ticks: { color: "#8b949e" },
+          grid:  { color: "#21262d" },
+        }
+      }
+    }
+  });
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+  function safeText(val) {
+    return val === undefined || val === null ? "" : String(val);
+  }
+
+  function fmtNum(n, decimals) {
+    const num = parseFloat(n);
+    return isNaN(num) ? "--" : num.toFixed(decimals !== undefined ? decimals : 2);
+  }
+
+  function setCardValue(id, raw, suffix, decimals) {
+    const el = document.getElementById(id);
+    const num = parseFloat(raw);
+    const text = isNaN(num) ? "--" : fmtNum(num, decimals) + (suffix || "");
+    // Use textContent -- never innerHTML -- to prevent XSS
+    el.textContent = text;
+    el.className = "value";
+    if (!isNaN(num)) {
+      if (num > 0) el.classList.add("positive");
+      else if (num < 0) el.classList.add("negative");
+    }
+  }
+
+  function createTd(text, className) {
+    const td = document.createElement("td");
+    td.textContent = safeText(text);  // textContent for XSS safety
+    if (className) td.className = className;
+    return td;
+  }
+
+  function dirClass(dir) {
+    const d = safeText(dir).toLowerCase();
+    if (d === "long"  || d === "buy")  return "dir-long";
+    if (d === "short" || d === "sell") return "dir-short";
+    return "";
+  }
+
+  function clearTbody(id) {
+    const tbody = document.getElementById(id);
+    while (tbody.firstChild) {
+      tbody.removeChild(tbody.firstChild);
+    }
+    return tbody;
+  }
+
+  function emptyRow(colSpan, msg) {
+    const tr = document.createElement("tr");
+    tr.className = "empty-row";
+    const td = document.createElement("td");
+    td.colSpan = colSpan;
+    td.textContent = msg;  // textContent for XSS safety
+    tr.appendChild(td);
+    return tr;
+  }
+
+  // ── Fetch and render ───────────────────────────────────────────────────────
+  function renderStats(data) {
+    setCardValue("stat-balance",   data.balance,   " USDT", 2);
+    setCardValue("stat-daily-pnl", data.daily_pnl, " USDT", 2);
+    setCardValue("stat-win-rate",  data.win_rate,  "%",     1);
+    setCardValue("stat-sharpe",    data.sharpe,    "",      2);
+    setCardValue("stat-max-dd",    data.max_dd,    "%",     2);
+  }
+
+  function renderEquity(points) {
+    equityChart.data.labels   = points.map(function(p) { return safeText(p.t); });
+    equityChart.data.datasets[0].data = points.map(function(p) { return p.v; });
+    equityChart.update();
+  }
+
+  function renderPositions(positions) {
+    const tbody = clearTbody("positions-body");
+    if (!positions || positions.length === 0) {
+      tbody.appendChild(emptyRow(6, "No open positions"));
+      return;
+    }
+    positions.forEach(function(pos) {
+      const tr = document.createElement("tr");
+      tr.appendChild(createTd(pos.pair   || pos.symbol || ""));
+      tr.appendChild(createTd(pos.dir    || pos.side   || "", dirClass(pos.dir || pos.side || "")));
+      tr.appendChild(createTd(pos.entry  || pos.entryPrice || ""));
+      tr.appendChild(createTd(pos.sl     || pos.stopLoss   || ""));
+      tr.appendChild(createTd(pos.tp1    || ""));
+      tr.appendChild(createTd(pos.tp2    || ""));
+      tbody.appendChild(tr);
+    });
+  }
+
+  function renderTrades(trades) {
+    const tbody = clearTbody("trades-body");
+    if (!trades || trades.length === 0) {
+      tbody.appendChild(emptyRow(6, "No recent trades"));
+      return;
+    }
+    trades.forEach(function(t) {
+      const tr = document.createElement("tr");
+      const pnlNum = parseFloat(t.pnl || t.pnl_usdt || 0);
+      const pnlClass = isNaN(pnlNum) ? "" : (pnlNum >= 0 ? "pnl-pos" : "pnl-neg");
+      const statusVal = safeText(t.status || t.exit_reason || "");
+      const statusClass = statusVal.toLowerCase().indexOf("win")  !== -1 ? "status-win"
+                        : statusVal.toLowerCase().indexOf("loss") !== -1 ? "status-loss"
+                        : "";
+      tr.appendChild(createTd(t.pair   || t.symbol  || ""));
+      tr.appendChild(createTd(t.dir    || t.side     || "", dirClass(t.dir || t.side || "")));
+      tr.appendChild(createTd(t.entry  || t.entry_price || ""));
+      tr.appendChild(createTd(t.exit   || t.exit_price  || ""));
+      tr.appendChild(createTd(isNaN(pnlNum) ? (t.pnl || "--") : fmtNum(pnlNum, 2), pnlClass));
+      tr.appendChild(createTd(statusVal, statusClass));
+      tbody.appendChild(tr);
+    });
+  }
+
+  function updateTimestamp() {
+    const el = document.getElementById("last-updated");
+    el.textContent = "Updated: " + new Date().toLocaleTimeString();  // textContent for XSS safety
+  }
+
+  async function fetchAll() {
+    try {
+      const [statsRes, posRes, tradesRes, equityRes] = await Promise.all([
+        fetch("/api/stats"),
+        fetch("/api/positions"),
+        fetch("/api/trades"),
+        fetch("/api/equity"),
+      ]);
+
+      if (statsRes.ok)  renderStats(await statsRes.json());
+      if (posRes.ok)    renderPositions(await posRes.json());
+      if (tradesRes.ok) renderTrades(await tradesRes.json());
+      if (equityRes.ok) renderEquity(await equityRes.json());
+
+      updateTimestamp();
+    } catch (err) {
+      console.error("[ACTF] fetch error:", err);
+    }
+  }
+
+  // Initial load + 30-second polling
+  fetchAll();
+  setInterval(fetchAll, 30000);
+</script>
+</body>
+</html>
