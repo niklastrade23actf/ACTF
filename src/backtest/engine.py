@@ -14,8 +14,7 @@ Trade management:
 """
 import logging
 import pandas as pd
-import numpy as np
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import List, Optional
 
 from src.strategy.trend_filter import compute_trend
@@ -100,10 +99,7 @@ def _process_exits(trade: BacktestTrade, bar: pd.Series, fee_rate: float) -> boo
         (trade.direction == "long"  and high >= trade.tp1) or
         (trade.direction == "short" and low  <= trade.tp1)
     )
-    hit_tp2 = trade.tp1_hit and (
-        (trade.direction == "long"  and high >= trade.tp2) or
-        (trade.direction == "short" and low  <= trade.tp2)
-    )
+    # hit_tp2 is evaluated AFTER the TP1 block so that same-bar TP1+TP2 is caught
 
     fee = trade.position_size_usdt * fee_rate
 
@@ -127,6 +123,12 @@ def _process_exits(trade: BacktestTrade, bar: pd.Series, fee_rate: float) -> boo
         trade.be_active = True
         trade.pnl      += _calc_pnl(trade.direction, trade.entry_price, trade.tp1, trade.position_size_usdt * 0.5)
         trade.pnl      -= fee * 0.5
+
+    # Evaluate TP2 AFTER potentially setting tp1_hit above so same-bar TP1+TP2 is not missed
+    hit_tp2 = trade.tp1_hit and (
+        (trade.direction == "long"  and high >= trade.tp2) or
+        (trade.direction == "short" and low  <= trade.tp2)
+    )
 
     if hit_tp2:
         trade.exit_price = trade.tp2
@@ -185,7 +187,8 @@ def run_backtest(
         for t in open_trades:
             if t.symbol in data_1h and ts in data_1h[t.symbol].index:
                 current_price = float(data_1h[t.symbol].at[ts, "close"])
-                unrealized += _calc_pnl(t.direction, t.entry_price, current_price, t.position_size_usdt)
+                remaining = t.position_size_usdt * 0.5 if t.tp1_hit else t.position_size_usdt
+                unrealized += _calc_pnl(t.direction, t.entry_price, current_price, remaining)
         equity_points.append({"ts": ts, "equity": balance + unrealized})
 
         # ── Process exits ──────────────────────────────────────────────
@@ -245,9 +248,11 @@ def run_backtest(
             if setup is None:
                 continue
 
-            # Deduct margin + entry fee from balance
+            # Deduct margin + entry fee from balance (guard against insufficient funds)
             entry_fee = setup.position_size_usdt * fee_rate
-            balance  -= setup.margin_required + entry_fee
+            if balance < setup.margin_required + entry_fee:
+                continue
+            balance -= setup.margin_required + entry_fee
 
             open_trades.append(BacktestTrade(
                 symbol=symbol,
@@ -268,8 +273,10 @@ def run_backtest(
         df = data_1h.get(trade.symbol)
         if df is not None and not df.empty:
             last_price = float(df["close"].iloc[-1])
-            close_pnl  = _calc_pnl(trade.direction, trade.entry_price, last_price, trade.position_size_usdt)
-            trade.pnl       = close_pnl - trade.position_size_usdt * fee_rate
+            # Only 50% remains open if TP1 was already hit
+            remaining_size = trade.position_size_usdt * 0.5 if trade.tp1_hit else trade.position_size_usdt
+            close_pnl = _calc_pnl(trade.direction, trade.entry_price, last_price, remaining_size)
+            trade.pnl       += close_pnl - remaining_size * fee_rate  # += preserves TP1 partial profit
             trade.exit_price = last_price
             trade.exit_time  = df.index[-1]
             trade.status     = "forced_close"
