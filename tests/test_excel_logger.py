@@ -9,6 +9,8 @@ TEST_EXCEL = "/tmp/test_portfolio_actf.xlsx"
 
 @pytest.fixture(autouse=True)
 def setup_excel():
+    if not os.path.exists(SRC_EXCEL):
+        pytest.skip("My Portfolio_BUILT.xlsx not found on Desktop")
     shutil.copy(SRC_EXCEL, TEST_EXCEL)
     yield
     Path(TEST_EXCEL).unlink(missing_ok=True)
@@ -29,7 +31,7 @@ def test_log_trade_open_writes_row():
 def test_log_trade_close_writes_row():
     from src.portfolio.excel_logger import ExcelLogger
     logger = ExcelLogger(TEST_EXCEL)
-    logger.log_trade_close("BTC/USDT:USDT", "Close Long", 0.002, 52000.0, 40.0, 1040.0, "tp2")
+    logger.log_trade_close(trade_id=1, symbol="BTC/USDT:USDT", action="Close Long", qty=0.002, exit_price=52000.0, pnl=40.0, balance=1040.0, notes="tp2")
     wb = openpyxl.load_workbook(TEST_EXCEL)
     ws = wb["Trade_Log"]
     last = max(i for i in range(1, ws.max_row + 1) if ws.cell(i, 1).value is not None)

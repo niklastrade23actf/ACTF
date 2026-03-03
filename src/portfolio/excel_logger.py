@@ -14,9 +14,9 @@ Sheets written:
 """
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict
 
 import openpyxl
 
@@ -46,10 +46,6 @@ class ExcelLogger:
 
     @staticmethod
     def _next_empty_row(ws) -> int:
-        """First row in column A that has no value, starting from row 2."""
-        for i in range(2, ws.max_row + 10):
-            if ws.cell(i, 1).value is None:
-                return i
         return ws.max_row + 1
 
     @staticmethod
@@ -62,7 +58,7 @@ class ExcelLogger:
 
     @staticmethod
     def _ticker(symbol: str) -> str:
-        """Convert 'BTC/USDT:USDT' -> 'BTCUSDT'."""
+        """Normalise symbol to clean ticker. Only handles USDT perpetuals (e.g. BTC/USDT:USDT → BTCUSDT)."""
         return symbol.replace("/USDT:USDT", "USDT").replace("/", "")
 
     # ── Public API ─────────────────────────────────────────────────────
@@ -85,7 +81,7 @@ class ExcelLogger:
         fee = round(setup.position_size_usdt * 0.00055, 6)
 
         ws.cell(row, 1).value  = tid
-        ws.cell(row, 2).value  = datetime.utcnow().replace(tzinfo=None)
+        ws.cell(row, 2).value  = datetime.now(timezone.utc).replace(tzinfo=None)
         ws.cell(row, 3).value  = self._ticker(setup.symbol)
         ws.cell(row, 4).value  = "Long" if setup.direction == "long" else "Short"
         ws.cell(row, 5).value  = qty
@@ -105,23 +101,23 @@ class ExcelLogger:
 
     def log_trade_close(
         self,
+        trade_id: int,
         symbol: str,
         action: str,
         qty: float,
         exit_price: float,
         pnl: float,
-        account_balance: float,
+        balance: float,
         notes: str = "",
     ) -> None:
         """Append a trade-close row to Trade_Log."""
         wb  = self._load()
         ws  = wb["Trade_Log"]
         row = self._next_empty_row(ws)
-        tid = self._max_trade_id(ws) + 1
         fee = round(abs(qty * exit_price) * 0.00055, 6)
 
-        ws.cell(row, 1).value  = tid
-        ws.cell(row, 2).value  = datetime.utcnow().replace(tzinfo=None)
+        ws.cell(row, 1).value  = trade_id
+        ws.cell(row, 2).value  = datetime.now(timezone.utc).replace(tzinfo=None)
         ws.cell(row, 3).value  = self._ticker(symbol)
         ws.cell(row, 4).value  = action
         ws.cell(row, 5).value  = round(qty, 6)
@@ -129,7 +125,7 @@ class ExcelLogger:
         ws.cell(row, 7).value  = round(qty * exit_price, 4)
         ws.cell(row, 8).value  = fee
         ws.cell(row, 9).value  = round(abs(qty * exit_price) - fee, 4)
-        ws.cell(row, 10).value = round(account_balance, 4)
+        ws.cell(row, 10).value = round(balance, 4)
         ws.cell(row, 11).value = notes
         self._save(wb)
         logger.info("Excel: logged trade close %s pnl=%.4f", symbol, pnl)
@@ -143,7 +139,7 @@ class ExcelLogger:
             positions: {symbol: open_qty} for all open positions
         """
         wb    = self._load()
-        today = datetime.utcnow().replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0)
+        today = datetime.now(timezone.utc).replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0)
 
         # Daily_Cash
         ws_cash = wb["Daily_Cash"]
