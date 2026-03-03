@@ -1,9 +1,10 @@
 """
 Telegram alert sender for the ACTF trading bot.
 
-All alerts are plain text (no HTML/Markdown) to avoid parse errors.
-Sending is synchronous via requests; failures are logged, never raised.
-If BOT_TOKEN or CHAT_ID is missing the message is logged locally only.
+All alerts are HTML-formatted; failures are logged, never raised.
+If TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is missing the message is
+logged locally only.  Credentials are read inside _send() so they are
+always fresh (supports runtime env changes and test isolation).
 """
 import logging
 import os
@@ -14,34 +15,38 @@ from src.strategy.risk_manager import TradeSetup
 
 logger = logging.getLogger(__name__)
 
-BOT_TOKEN: str = os.getenv("TELEGRAM_BOT_TOKEN", "")
-CHAT_ID:   str = os.getenv("TELEGRAM_CHAT_ID", "")
-
 _TIMEOUT = 10  # seconds
 
 
+def _fmt_symbol(s: str) -> str:
+    """Normalise a perpetual symbol to a spot-style ticker for display."""
+    return s.replace("/USDT:USDT", "/USDT")
+
+
 def _send(text: str) -> None:
-    """Send a plain-text message. Logs and returns on any error."""
-    if not BOT_TOKEN or not CHAT_ID:
+    """Send an HTML-formatted message. Logs and returns on any error."""
+    bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    chat_id   = os.getenv("TELEGRAM_CHAT_ID", "")
+    if not bot_token or not chat_id:
         logger.info("[Telegram] (no token) %s", text[:120])
         return
     try:
         resp = requests.post(
-            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-            json={"chat_id": CHAT_ID, "text": text},
+            f"https://api.telegram.org/bot{bot_token}/sendMessage",
+            json={"chat_id": chat_id, "text": text, "parse_mode": "HTML"},
             timeout=_TIMEOUT,
         )
         if not resp.ok:
-            logger.warning("Telegram send failed: %s %s", resp.status_code, resp.text[:100])
+            logger.warning("Telegram send failed: %s %s", resp.status_code, resp.content[:100])
     except Exception as exc:
-        logger.error("Telegram send error: %s", exc)
+        logger.error("[Telegram] send error: %s", exc)
 
 
 # ── Formatters (return str, never send) ───────────────────────────────
 
 def format_trade_open(setup: TradeSetup, balance: float) -> str:
     d = "LONG" if setup.direction == "long" else "SHORT"
-    t = setup.symbol.replace("/USDT:USDT", "/USDT")
+    t = _fmt_symbol(setup.symbol)
     return (
         f"[{d}] {t}\n"
         f"Entry : {setup.entry_price:.4f}\n"
@@ -64,7 +69,7 @@ def format_trade_close(
     balance: float,
     reason: str,
 ) -> str:
-    t    = symbol.replace("/USDT:USDT", "/USDT")
+    t    = _fmt_symbol(symbol)
     sign = "+" if pnl >= 0 else ""
     return (
         f"[CLOSED {direction.upper()}] {t} [{reason.upper()}]\n"

@@ -33,10 +33,9 @@ def test_format_loss_limit():
     assert "970" in msg
 
 def test_send_does_not_raise_without_token(monkeypatch):
+    # Credentials are now read inside _send(); patching the env is sufficient.
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
     monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
     from src.notifications import telegram
-    telegram.BOT_TOKEN = ""
-    telegram.CHAT_ID   = ""
-    # Should log and return, not raise
+    # Should log and return without raising
     telegram.send_trade_open(_setup(), 1000.0)
