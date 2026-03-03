@@ -50,7 +50,7 @@ class BybitClient:
 
     # ── Orders ─────────────────────────────────────────────────────────
 
-    def _set_leverage(self, symbol: str, leverage: int) -> None:
+    def set_leverage(self, symbol: str, leverage: int) -> None:
         try:
             self.exchange.set_leverage(leverage, symbol)
         except Exception as exc:
@@ -62,7 +62,7 @@ class BybitClient:
         Returns the order dict on success, None on failure.
         """
         try:
-            self._set_leverage(setup.symbol, setup.leverage)
+            self.set_leverage(setup.symbol, setup.leverage)
             side = "buy" if setup.direction == "long" else "sell"
             qty  = round(setup.position_size_usdt / setup.entry_price, 6)
             order = self.exchange.create_order(
@@ -118,11 +118,16 @@ class BybitClient:
         """
         Fetch recent OHLCV bars from Bybit.
         Returns DataFrame with UTC datetime index and OHLCV columns.
+        Returns empty DataFrame on any error.
         """
-        candles = self.exchange.fetch_ohlcv(symbol, timeframe, limit=limit)
-        df = pd.DataFrame(
-            candles, columns=["timestamp", "open", "high", "low", "close", "volume"]
-        )
-        df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms", utc=True)
-        df.set_index("timestamp", inplace=True)
-        return df
+        try:
+            candles = self.exchange.fetch_ohlcv(symbol, timeframe, limit=limit)
+            df = pd.DataFrame(
+                candles, columns=["timestamp", "open", "high", "low", "close", "volume"]
+            )
+            df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms", utc=True)
+            df.set_index("timestamp", inplace=True)
+            return df
+        except Exception as exc:
+            logger.error("fetch_ohlcv_live %s %s error: %s", symbol, timeframe, exc)
+            return pd.DataFrame()
