@@ -92,7 +92,7 @@ class ExcelLogger:
         ws.cell(row, 6).value  = round(setup.entry_price, 6)
         ws.cell(row, 7).value  = round(setup.position_size_usdt, 4)
         ws.cell(row, 8).value  = fee
-        ws.cell(row, 9).value  = round(setup.margin_required, 4)
+        ws.cell(row, 9).value  = round(setup.position_size_usdt + fee, 4)
         ws.cell(row, 10).value = round(account_balance - setup.margin_required, 4)
         ws.cell(row, 11).value = (
             f"Lev:{setup.leverage}x SL:{setup.stop_loss:.4f} "
@@ -128,7 +128,7 @@ class ExcelLogger:
         ws.cell(row, 6).value  = round(exit_price, 6)
         ws.cell(row, 7).value  = round(qty * exit_price, 4)
         ws.cell(row, 8).value  = fee
-        ws.cell(row, 9).value  = round(pnl, 4)
+        ws.cell(row, 9).value  = round(abs(qty * exit_price) - fee, 4)
         ws.cell(row, 10).value = round(account_balance, 4)
         ws.cell(row, 11).value = notes
         self._save(wb)
@@ -153,6 +153,7 @@ class ExcelLogger:
 
         # Daily_Units — dynamic columns per ticker
         ws_units = wb["Daily_Units"]
+        row_u = self._next_empty_row(ws_units)
         for sym, qty in positions.items():
             ticker = self._ticker(sym)
             col = None
@@ -163,7 +164,6 @@ class ExcelLogger:
             if col is None:
                 col = ws_units.max_column + 1
                 ws_units.cell(1, col).value = ticker
-            row_u = self._next_empty_row(ws_units)
             ws_units.cell(row_u, 1).value = today
             ws_units.cell(row_u, col).value = round(qty, 6)
 
@@ -177,7 +177,6 @@ class ExcelLogger:
         ticker = self._ticker(symbol)
         for row in ws.iter_rows(min_row=2, values_only=True):
             if row[0] == ticker:
-                self._save(wb)
                 return
         row = self._next_empty_row(ws)
         ws.cell(row, 1).value = ticker

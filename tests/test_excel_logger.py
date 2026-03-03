@@ -35,7 +35,7 @@ def test_log_trade_close_writes_row():
     last = max(i for i in range(1, ws.max_row + 1) if ws.cell(i, 1).value is not None)
     assert ws.cell(last, 4).value == "Close Long"
 
-def test_log_daily_snapshot_cash():
+def test_log_daily_snapshot():
     from src.portfolio.excel_logger import ExcelLogger
     logger = ExcelLogger(TEST_EXCEL)
     logger.log_daily_snapshot(balance=1050.0, positions={})
