@@ -1,0 +1,19 @@
+version: "3.9"
+
+services:
+  actf-bot:
+    build: .
+    container_name: actf-bot
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    volumes:
+      # Persist backtest CSVs and cached OHLCV data
+      - ./data:/app/data
+    env_file:
+      - .env
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
