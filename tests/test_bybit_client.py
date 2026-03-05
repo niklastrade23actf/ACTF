@@ -71,8 +71,8 @@ def test_fetch_closed_pnl_returns_most_recent_record():
     from src.exchange.bybit_client import BybitClient
     from unittest.mock import MagicMock
     c = BybitClient()
-    c._exchange = MagicMock()
-    c._exchange.private_get_v5_position_closed_pnl.return_value = {
+    c.exchange = MagicMock()
+    c.exchange.private_get_v5_position_closed_pnl.return_value = {
         "result": {"list": [
             {"avgExitPrice": "45000.0", "closedPnl": "150.75", "closeType": "TakeProfit"},
             {"avgExitPrice": "40000.0", "closedPnl": "-30.0",  "closeType": "StopLoss"},
@@ -89,8 +89,8 @@ def test_fetch_closed_pnl_returns_none_when_list_empty():
     from src.exchange.bybit_client import BybitClient
     from unittest.mock import MagicMock
     c = BybitClient()
-    c._exchange = MagicMock()
-    c._exchange.private_get_v5_position_closed_pnl.return_value = {"result": {"list": []}}
+    c.exchange = MagicMock()
+    c.exchange.private_get_v5_position_closed_pnl.return_value = {"result": {"list": []}}
     assert c.fetch_closed_pnl("BTC/USDT:USDT") is None
 
 
@@ -98,6 +98,6 @@ def test_fetch_closed_pnl_returns_none_on_api_error():
     from src.exchange.bybit_client import BybitClient
     from unittest.mock import MagicMock
     c = BybitClient()
-    c._exchange = MagicMock()
-    c._exchange.private_get_v5_position_closed_pnl.side_effect = Exception("network error")
+    c.exchange = MagicMock()
+    c.exchange.private_get_v5_position_closed_pnl.side_effect = Exception("network error")
     assert c.fetch_closed_pnl("BTC/USDT:USDT") is None  # never raises

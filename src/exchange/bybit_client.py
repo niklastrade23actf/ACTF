@@ -156,7 +156,7 @@ class BybitClient:
         Returns None if no closed record is found or on any API error.
         """
         try:
-            response = self._exchange.private_get_v5_position_closed_pnl({
+            response = self.exchange.private_get_v5_position_closed_pnl({
                 "category": "linear",
                 "symbol": self._bybit_symbol(symbol),
                 "limit": limit,
@@ -168,7 +168,7 @@ class BybitClient:
             return {
                 "exit_price":   float(row.get("avgExitPrice", 0) or 0),
                 "realized_pnl": float(row.get("closedPnl",    0) or 0),
-                "close_reason": row.get("closeType", "unknown"),
+                "close_reason": row.get("closeType") or "unknown",
             }
         except Exception as exc:
             logger.warning("fetch_closed_pnl failed for %s: %s", symbol, exc)
