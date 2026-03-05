@@ -139,3 +139,37 @@ class BybitClient:
         except Exception as exc:
             logger.error("fetch_ohlcv_live %s %s error: %s", symbol, timeframe, exc)
             return pd.DataFrame()
+
+    def _bybit_symbol(self, symbol: str) -> str:
+        """Convert CCXT symbol 'BTC/USDT:USDT' -> Bybit native 'BTCUSDT'."""
+        return symbol.split("/")[0] + "USDT"
+
+    def fetch_closed_pnl(self, symbol: str, limit: int = 5) -> Optional[Dict]:
+        """
+        Return the most recent closed-position record for *symbol*.
+
+        Keys in the returned dict:
+            exit_price    (float) - average exit fill price
+            realized_pnl  (float) - net P&L after fees
+            close_reason  (str)  - e.g. "StopLoss", "TakeProfit", "ReduceOnly"
+
+        Returns None if no closed record is found or on any API error.
+        """
+        try:
+            response = self._exchange.private_get_v5_position_closed_pnl({
+                "category": "linear",
+                "symbol": self._bybit_symbol(symbol),
+                "limit": limit,
+            })
+            rows = response.get("result", {}).get("list", [])
+            if not rows:
+                return None
+            row = rows[0]
+            return {
+                "exit_price":   float(row.get("avgExitPrice", 0) or 0),
+                "realized_pnl": float(row.get("closedPnl",    0) or 0),
+                "close_reason": row.get("closeType", "unknown"),
+            }
+        except Exception as exc:
+            logger.warning("fetch_closed_pnl failed for %s: %s", symbol, exc)
+            return None

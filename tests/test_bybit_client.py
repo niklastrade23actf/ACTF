@@ -64,3 +64,40 @@ def test_fetch_ohlcv_live(MockEx):
     import pandas as pd
     assert isinstance(df, pd.DataFrame)
     assert list(df.columns) == ["open", "high", "low", "close", "volume"]
+
+
+def test_fetch_closed_pnl_returns_most_recent_record():
+    """fetch_closed_pnl should return exit_price, realized_pnl and close_reason."""
+    from src.exchange.bybit_client import BybitClient
+    from unittest.mock import MagicMock
+    c = BybitClient()
+    c._exchange = MagicMock()
+    c._exchange.private_get_v5_position_closed_pnl.return_value = {
+        "result": {"list": [
+            {"avgExitPrice": "45000.0", "closedPnl": "150.75", "closeType": "TakeProfit"},
+            {"avgExitPrice": "40000.0", "closedPnl": "-30.0",  "closeType": "StopLoss"},
+        ]}
+    }
+    result = c.fetch_closed_pnl("BTC/USDT:USDT")
+    assert result is not None
+    assert result["exit_price"]    == 45000.0
+    assert result["realized_pnl"]  == 150.75
+    assert result["close_reason"]  == "TakeProfit"
+
+
+def test_fetch_closed_pnl_returns_none_when_list_empty():
+    from src.exchange.bybit_client import BybitClient
+    from unittest.mock import MagicMock
+    c = BybitClient()
+    c._exchange = MagicMock()
+    c._exchange.private_get_v5_position_closed_pnl.return_value = {"result": {"list": []}}
+    assert c.fetch_closed_pnl("BTC/USDT:USDT") is None
+
+
+def test_fetch_closed_pnl_returns_none_on_api_error():
+    from src.exchange.bybit_client import BybitClient
+    from unittest.mock import MagicMock
+    c = BybitClient()
+    c._exchange = MagicMock()
+    c._exchange.private_get_v5_position_closed_pnl.side_effect = Exception("network error")
+    assert c.fetch_closed_pnl("BTC/USDT:USDT") is None  # never raises
