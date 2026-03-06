@@ -20,7 +20,9 @@ import logging
 import os
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+import json
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -64,6 +66,12 @@ daily_stats: dict = {
 MAX_OPEN_TRADES = 3
 CIRCUIT_BREAKER_PCT = 0.03  # 3 % daily loss limit
 
+STOP_COOLDOWN_HOURS = 12           # hours before re-entering after a stop loss
+STATE_PATH = Path(__file__).parent / "data" / "state.json"
+
+# avoid_until[symbol] = datetime (UTC) — no new entries before this time
+avoid_until: dict = {}
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -106,6 +114,49 @@ def _wait_next_1h() -> None:
     wait = max(0, 3600 - seconds_into_hour + 2)
     logger.info("Sleeping %.0f s until next 1h candle close…", wait)
     time.sleep(wait)
+
+
+def _save_state() -> None:
+    """
+    Atomically persist open_trades and avoid_until to STATE_PATH.
+
+    Uses a temp file + os.replace() so a crash mid-write never leaves a
+    corrupt JSON file on disk.
+    """
+    payload = {
+        "open_trades": open_trades,
+        "avoid_until": {
+            sym: ts.isoformat()
+            for sym, ts in avoid_until.items()
+        },
+    }
+    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, indent=2, default=str))
+    os.replace(tmp, STATE_PATH)
+    logger.debug("State saved: %d trades, %d cooldowns", len(open_trades), len(avoid_until))
+
+
+def _load_state() -> None:
+    """
+    Load open_trades and avoid_until from STATE_PATH on startup.
+
+    If the file is missing or malformed, starts fresh with empty dicts.
+    """
+    if not STATE_PATH.exists():
+        logger.info("No state file at %s — starting fresh", STATE_PATH)
+        return
+    try:
+        data = json.loads(STATE_PATH.read_text())
+        open_trades.update(data.get("open_trades", {}))
+        for sym, ts_str in data.get("avoid_until", {}).items():
+            avoid_until[sym] = datetime.fromisoformat(ts_str)
+        logger.info(
+            "State loaded: %d open trades, %d cooldowns",
+            len(open_trades), len(avoid_until),
+        )
+    except Exception as exc:
+        logger.warning("Failed to load state file (%s) — starting fresh: %s", STATE_PATH, exc)
 
 
 # ---------------------------------------------------------------------------
