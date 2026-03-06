@@ -261,7 +261,42 @@ def manage_open_trades() -> None:
             logger.info("Exchange-closed %s: reason=%s pnl=%.2f", symbol, reason, pnl)
             continue   # nothing more to do for this symbol
 
-        # ── 2. TP1 partial close (Task 6) ──────────────────────────────
+        # ── 2. TP1 partial close (50% at 2R, SL → breakeven) ───────────
+        if not trade.get("tp1_hit", False):
+            mark_price = float(live_positions[symbol].get("markPrice", 0) or 0)
+            tp1_reached = (
+                (direction == "long"  and mark_price >= trade["tp1"]) or
+                (direction == "short" and mark_price <= trade["tp1"])
+            )
+            if tp1_reached:
+                half_qty = round(trade["qty"] / 2, 6)
+                close_order = client.close_half_position(symbol, direction, half_qty)
+                tp1_fill    = float(
+                    (close_order or {}).get("average", trade["tp1"])
+                )
+                client.modify_stop_loss(symbol, direction, trade["entry_price"])
+
+                tp1_pnl = (
+                    abs(tp1_fill - trade["entry_price"])
+                    / trade["entry_price"]
+                    * trade["position_size_usdt"]
+                    * 0.5
+                )
+                bal = client.get_usdt_balance() or 0.0
+                excel_logger.log_trade_close(
+                    trade["trade_id"], symbol, "TP1",
+                    half_qty, tp1_fill, tp1_pnl, bal, notes="partial_50pct",
+                )
+                telegram.send_trade_close(
+                    symbol, direction, trade["entry_price"],
+                    tp1_fill, tp1_pnl, bal, "tp1",
+                )
+
+                open_trades[symbol]["tp1_hit"]   = True
+                open_trades[symbol]["be_active"] = True
+                _save_state()
+                logger.info("TP1 hit for %s @ %.4f — runner continues", symbol, tp1_fill)
+
         # ── 3. Trend exit (Task 7) ──────────────────────────────────────
 
 # ---------------------------------------------------------------------------

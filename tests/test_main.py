@@ -187,3 +187,47 @@ def test_manage_exchange_closed_tp2_logged_as_win(tmp_path, monkeypatch):
     assert main.daily_stats["wins"]   == 1
     assert main.daily_stats["losses"] == 0
     assert "SOL/USDT:USDT" not in main.avoid_until  # no cooldown for wins
+
+
+# ---------------------------------------------------------------------------
+# manage_open_trades — TP1 partial close
+# ---------------------------------------------------------------------------
+
+def test_manage_tp1_hit_closes_half_and_moves_sl_to_be(tmp_path, monkeypatch):
+    """
+    When current mark price reaches TP1, close_half_position and
+    modify_stop_loss (to entry = breakeven) must be called.
+    tp1_hit and be_active flags must be set and persisted.
+    """
+    monkeypatch.setattr("main.STATE_PATH", tmp_path / "state.json")
+    main.open_trades["BTC/USDT:USDT"] = dict(SAMPLE_TRADE)  # tp1_hit=False
+
+    # Position still open, mark price at TP1
+    mock_client = MagicMock()
+    mock_client.get_open_positions.return_value = [
+        {"symbol": "BTC/USDT:USDT", "markPrice": "45000.0"}
+    ]
+    mock_client.close_half_position.return_value = {"average": "45000.0"}
+    mock_client.modify_stop_loss.return_value = True
+    mock_client.get_usdt_balance.return_value = 1100.0
+
+    mock_telegram = MagicMock()
+    mock_excel    = MagicMock()
+
+    with patch.object(main, "client",       mock_client), \
+         patch.object(main, "excel_logger", mock_excel), \
+         patch.object(main, "telegram",     mock_telegram):
+        main.manage_open_trades()
+
+    # Half position closed
+    mock_client.close_half_position.assert_called_once()
+    # SL moved to entry price (breakeven)
+    mock_client.modify_stop_loss.assert_called_once_with(
+        "BTC/USDT:USDT", "long", SAMPLE_TRADE["entry_price"]
+    )
+    # Flags updated in state
+    assert main.open_trades["BTC/USDT:USDT"]["tp1_hit"]   is True
+    assert main.open_trades["BTC/USDT:USDT"]["be_active"] is True
+    # Telegram and Excel called
+    mock_telegram.send_trade_close.assert_called_once()
+    mock_excel.log_trade_close.assert_called_once()
