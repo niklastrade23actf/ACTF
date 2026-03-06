@@ -297,7 +297,56 @@ def manage_open_trades() -> None:
                 _save_state()
                 logger.info("TP1 hit for %s @ %.4f — runner continues", symbol, tp1_fill)
 
-        # ── 3. Trend exit (Task 7) ──────────────────────────────────────
+        # ── 3. Trend exit (4h macro trend no longer aligned) ───────────
+        try:
+            df_4h = client.fetch_ohlcv_live(symbol, "4h", limit=100)
+        except Exception as exc:
+            logger.warning("Cannot fetch 4h for trend-exit check (%s): %s", symbol, exc)
+            continue
+
+        if df_4h is None:
+            continue
+
+        try:
+            current_trend = compute_trend(df_4h).iloc[-1]
+        except Exception as exc:
+            logger.warning("compute_trend failed for %s: %s", symbol, exc)
+            continue
+        if current_trend == direction:
+            continue   # still aligned — nothing to do
+
+        remaining_qty = (
+            round(trade["qty"] / 2, 6) if trade.get("tp1_hit") else trade["qty"]
+        )
+        client.close_position(symbol, direction, remaining_qty)
+
+        mark_price = float(live_positions[symbol].get("markPrice", trade["entry_price"]))
+        pct_move   = (mark_price - trade["entry_price"]) / trade["entry_price"]
+        if direction == "short":
+            pct_move = -pct_move
+        size_factor = 0.5 if trade.get("tp1_hit") else 1.0
+        pnl_est = pct_move * trade["position_size_usdt"] * size_factor
+
+        bal = client.get_usdt_balance() or 0.0
+        excel_logger.log_trade_close(
+            trade["trade_id"], symbol, "TREND_EXIT",
+            remaining_qty, mark_price, pnl_est, bal,
+            notes=f"trend_flipped_to_{current_trend}",
+        )
+        telegram.send_trade_close(
+            symbol, direction, trade["entry_price"],
+            mark_price, pnl_est, bal, "trend_exit",
+        )
+
+        daily_stats["pnl"] += pnl_est
+        if pnl_est > 0:
+            daily_stats["wins"] += 1
+        else:
+            daily_stats["losses"] += 1
+
+        del open_trades[symbol]
+        _save_state()
+        logger.info("Trend exit %s: new_trend=%s pnl_est=%.2f", symbol, current_trend, pnl_est)
 
 # ---------------------------------------------------------------------------
 # Core strategy loop

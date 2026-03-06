@@ -231,3 +231,40 @@ def test_manage_tp1_hit_closes_half_and_moves_sl_to_be(tmp_path, monkeypatch):
     # Telegram and Excel called
     mock_telegram.send_trade_close.assert_called_once()
     mock_excel.log_trade_close.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# manage_open_trades — trend exit
+# ---------------------------------------------------------------------------
+
+def test_manage_trend_exit_closes_position_when_4h_trend_flips(tmp_path, monkeypatch):
+    """
+    When the 4h trend no longer matches the trade direction, the position
+    must be closed immediately (trend exit), logged, and removed from tracking.
+    """
+    monkeypatch.setattr("main.STATE_PATH", tmp_path / "state.json")
+    main.open_trades["ETH/USDT:USDT"] = {**SAMPLE_TRADE, "direction": "long"}
+
+    mock_client = MagicMock()
+    mock_client.get_open_positions.return_value = [
+        {"symbol": "ETH/USDT:USDT", "markPrice": "3100.0"}
+    ]
+    mock_client.close_position.return_value = {"average": "3100.0"}
+    mock_client.get_usdt_balance.return_value = 990.0
+
+    # compute_trend must return "short" (opposite of trade direction)
+    mock_trend_series = MagicMock()
+    mock_trend_series.iloc.__getitem__ = MagicMock(return_value="short")
+
+    with patch.object(main, "client",       mock_client), \
+         patch.object(main, "excel_logger", MagicMock()), \
+         patch.object(main, "telegram",     MagicMock()), \
+         patch("main.compute_trend", return_value=mock_trend_series):
+        main.manage_open_trades()
+
+    # Position removed from tracking
+    assert "ETH/USDT:USDT" not in main.open_trades
+    # close_position called with full qty (tp1 not hit)
+    mock_client.close_position.assert_called_once_with(
+        "ETH/USDT:USDT", "long", SAMPLE_TRADE["qty"]
+    )
