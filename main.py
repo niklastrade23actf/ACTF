@@ -383,6 +383,12 @@ def run_strategy() -> None:
         if symbol in open_trades:
             continue
 
+        # Respect 12h stop-loss cooldown
+        now_utc = datetime.now(timezone.utc)
+        if now_utc < avoid_until.get(symbol, datetime.min.replace(tzinfo=timezone.utc)):
+            logger.debug("Stop cooldown active for %s — skipping", symbol)
+            continue
+
         # Fetch live OHLCV
         try:
             df_4h = client.fetch_ohlcv_live(symbol, "4h", limit=300)
@@ -401,7 +407,7 @@ def run_strategy() -> None:
             continue
 
         # Entry signal (1h, 6-layer)
-        signals = compute_entry_signals(df_1h, trend)
+        signals = compute_entry_signals(df_1h, trend, rsi_long_min=55.0)
         sig = signals["signal"].iloc[-1]
         # pandas returns NaN (float) not Python None when apply() returns None
         if not isinstance(sig, str):
@@ -410,7 +416,8 @@ def run_strategy() -> None:
         # Risk / position sizing
         entry_price = float(df_1h["close"].iloc[-1])
         setup = build_trade_setup(
-            symbol, sig, entry_price, df_1h, balance, len(open_trades)
+            symbol, sig, entry_price, df_1h, balance, len(open_trades),
+            atr_multiplier=2.5,
         )
         if setup is None:
             logger.debug("Risk manager blocked %s %s entry", sig, symbol)
@@ -482,7 +489,7 @@ if __name__ == "__main__":
     # Start Flask dashboard in a background daemon thread
     app = create_app()
     dashboard_thread = threading.Thread(
-        target=lambda: app.run(host="0.0.0.0", port=5001, debug=False, use_reloader=False),
+        target=lambda: app.run(host="0.0.0.0", port=5000, debug=False, use_reloader=False),
         daemon=True,
         name="dashboard",
     )
@@ -490,11 +497,16 @@ if __name__ == "__main__":
     logger.info("Dashboard started on http://localhost:5000")
 
     # Run immediately on startup, then every 1h candle close
+    # Restore state and reconcile with live exchange before first cycle
+    _load_state()
+    _reconcile_on_startup()
+
     run_strategy()
     while True:
         _wait_next_1h()
         logger.info("[%s] Running strategy cycle…", datetime.now(timezone.utc).isoformat())
         try:
-            run_strategy()
+            manage_open_trades()   # exits first
+            run_strategy()         # then entries
         except Exception as exc:
             logger.exception("Unhandled error in strategy cycle: %s", exc)
