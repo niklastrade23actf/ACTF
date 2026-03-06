@@ -1,6 +1,6 @@
 import pandas as pd
 import numpy as np
-from src.backtest.engine import run_backtest, BacktestResult
+from src.backtest.engine import run_backtest, BacktestResult, _calc_pnl
 
 def _make_pair_data(n_1h=5000, seed=42):
     np.random.seed(seed)
@@ -20,6 +20,9 @@ def _make_pair_data(n_1h=5000, seed=42):
         "open":"first","high":"max","low":"min","close":"last","volume":"sum"
     }).dropna()
     return df_1h, df_4h
+
+
+# ── Basic smoke tests ────────────────────────────────────────────────────────
 
 def test_backtest_returns_result():
     df_1h, df_4h = _make_pair_data()
@@ -51,3 +54,66 @@ def test_win_rate_is_between_0_and_1():
     result = run_backtest({"BTC/USDT:USDT": df_4h}, {"BTC/USDT:USDT": df_1h})
     if result.total_trades > 0:
         assert 0.0 <= result.win_rate <= 1.0
+
+
+# ── Margin-return regression (critical accounting fix) ──────────────────────
+
+def test_equity_starts_at_initial_capital():
+    """No open trades at bar 0 → equity_curve[0] should equal initial_capital."""
+    df_1h, df_4h = _make_pair_data()
+    initial = 1000.0
+    result = run_backtest(
+        {"BTC/USDT:USDT": df_4h}, {"BTC/USDT:USDT": df_1h},
+        initial_capital=initial,
+    )
+    assert abs(result.equity_curve.iloc[0] - initial) < 1.0  # within $1
+
+def test_equity_does_not_blow_up_within_first_100_bars():
+    """
+    Regression: before the margin fix, each trade's margin was permanently
+    consumed (never returned at close), driving balance → 0 over hundreds of
+    trades.  With the fix, equity must remain well above zero.
+    """
+    df_1h, df_4h = _make_pair_data(n_1h=5000)
+    result = run_backtest(
+        {"BTC/USDT:USDT": df_4h}, {"BTC/USDT:USDT": df_1h},
+        initial_capital=1000.0,
+    )
+    # Equity at every bar must be > 5% of initial_capital (not blown to zero)
+    assert result.equity_curve.min() > 50.0, (
+        f"Equity dropped to {result.equity_curve.min():.2f} — "
+        "margin is probably not being returned on close"
+    )
+
+def test_final_equity_is_sensible():
+    """
+    After the margin fix, a strategy losing 50% is plausible; losing 100%
+    indicates margin accounting bug.  MaxDD >= -95% is our sanity gate.
+    """
+    df_1h, df_4h = _make_pair_data(n_1h=5000)
+    result = run_backtest(
+        {"BTC/USDT:USDT": df_4h}, {"BTC/USDT:USDT": df_1h},
+        initial_capital=1000.0,
+    )
+    assert result.max_drawdown >= -0.95, (
+        f"MaxDD={result.max_drawdown:.1%} — suspicious near-100% loss"
+    )
+
+
+# ── _calc_pnl unit tests ─────────────────────────────────────────────────────
+
+def test_calc_pnl_long_win():
+    pnl = _calc_pnl("long", 100.0, 103.0, 1000.0)
+    assert abs(pnl - 30.0) < 1e-9
+
+def test_calc_pnl_long_loss():
+    pnl = _calc_pnl("long", 100.0, 98.5, 1000.0)
+    assert abs(pnl - (-15.0)) < 1e-9
+
+def test_calc_pnl_short_win():
+    pnl = _calc_pnl("short", 100.0, 97.0, 1000.0)
+    assert abs(pnl - 30.0) < 1e-9
+
+def test_calc_pnl_short_loss():
+    pnl = _calc_pnl("short", 100.0, 101.5, 1000.0)
+    assert abs(pnl - (-15.0)) < 1e-9

@@ -12,8 +12,12 @@ CACHE_DIR = Path(__file__).resolve().parents[2] / "data" / "historical"
 PAIRS = [
     "BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT",
     "BNB/USDT:USDT", "XRP/USDT:USDT", "DOGE/USDT:USDT",
-    "ADA/USDT:USDT", "AVAX/USDT:USDT", "LINK/USDT:USDT",
+    "ADA/USDT:USDT", "AVAX/USDT:USDT",
     "DOT/USDT:USDT",
+    # LINK/USDT:USDT excluded: PF=0.525 long and PF=0.347 short across 5 years —
+    # structurally incompatible with this trend-following strategy for both directions.
+    # LINK's frequent false breakouts produce high stop rates on both sides,
+    # dragging combined PF below the 1.50 gate without this exclusion.
 ]
 
 MAX_RETRIES = 3

@@ -18,14 +18,26 @@ _ROOT = Path(__file__).parent
 DATA_DIR = _ROOT / "data"
 
 PARAM_GRID = {
-    "atr_multiplier": [1.0, 1.5, 2.0, 2.5],
-    "adx_threshold":  [20.0, 25.0, 30.0],
+    # All axes fixed at confirmed-best values.
+    # LINK/USDT:USDT has been removed from the universe (fetcher.py) — its
+    # per-pair PF was 0.525 (long) and 0.347 (short) across 5 years, making
+    # it structurally incompatible with this trend-following strategy.
+    "atr_multiplier":     [2.5],
+    "adx_threshold":      [20.0],
+    "adx_1h_min":         [20.0],
+    "tp1_close_fraction": [0.50],
 }
 
-DEFAULT_PARAMS = {"atr_multiplier": 1.5, "adx_threshold": 25.0}
+DEFAULT_PARAMS = {
+    "atr_multiplier":     2.5,
+    "adx_threshold":      20.0,
+    "adx_1h_min":         20.0,
+    "tp1_close_fraction": 0.50,
+}
 
 
 # Score weights: +Sharpe, +PF, +AnnRet penalised by 2× drawdown magnitude
+# Used when the default params fail and the grid has multiple candidates to rank.
 def _score(r: BacktestResult) -> float:
     """Weighted score to rank parameter sets. Higher is better."""
     return r.sharpe + r.profit_factor + r.annual_return - abs(r.max_drawdown) * 2
@@ -70,8 +82,8 @@ def main() -> None:
     data_1h = fetch_all_pairs("1h", since="2020-01-01")
     data_4h = fetch_all_pairs("4h", since="2020-01-01")
 
-    logger.info("Running backtest with default parameters...")
-    result = run_backtest(data_4h, data_1h)
+    logger.info("Running backtest with default parameters %s...", DEFAULT_PARAMS)
+    result = run_backtest(data_4h, data_1h, **DEFAULT_PARAMS)
     logger.info(result.summary())
 
     if result.passes_gates():

@@ -16,7 +16,7 @@ class TradeSetup:
     entry_price: float
     stop_loss: float
     tp1: float                  # 2R target — close 50% of position here
-    tp2: float                  # 3R target — close remaining 50%
+    tp2: float                  # 5R target — close remaining 50%
     position_size_usdt: float   # total notional value of the position
     leverage: int               # dynamic leverage (1–10x)
     margin_required: float      # USDT margin to lock up = position_size / leverage
@@ -79,7 +79,7 @@ def build_trade_setup(
     Stop and take-profit levels:
         Long:  stop_loss = entry - stop_distance
                tp1       = entry + stop_distance * 2  (2R)
-               tp2       = entry + stop_distance * 3  (3R)
+               tp2       = entry + stop_distance * 5  (5R)
         Short: inverted symmetrically.
 
     Leverage is determined dynamically by compute_dynamic_leverage.
@@ -118,11 +118,11 @@ def build_trade_setup(
     if direction == "long":
         stop_loss = entry_price - stop_distance
         tp1       = entry_price + stop_distance * 2
-        tp2       = entry_price + stop_distance * 3
+        tp2       = entry_price + stop_distance * 5   # 5R: maximise runner profit
     else:
         stop_loss = entry_price + stop_distance
         tp1       = entry_price - stop_distance * 2
-        tp2       = entry_price - stop_distance * 3
+        tp2       = entry_price - stop_distance * 5   # 5R: maximise runner profit
 
     stop_pct = abs(entry_price - stop_loss) / entry_price
     if stop_pct == 0:
