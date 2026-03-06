@@ -198,6 +198,72 @@ def _reconcile_on_startup() -> None:
     _save_state()
     logger.info("Reconciliation complete — tracking %d positions", len(open_trades))
 
+
+
+def manage_open_trades() -> None:
+    """
+    Process exits for all currently tracked open trades.
+
+    Called at the START of each cycle (before new entries) to mirror the
+    backtest engine's exit-before-entry loop.
+
+    Exit priority:
+      1. Exchange-native close (SL or TP2 triggered by Bybit)
+      2. TP1 partial close     (programmatic: 50% at 2R, move SL to BE)
+      3. Trend exit            (4h macro trend no longer aligned)
+    """
+    if not open_trades:
+        return
+
+    live_positions = {
+        p["symbol"]: p
+        for p in (client.get_open_positions() or [])
+    }
+
+    for symbol, trade in list(open_trades.items()):
+        direction = trade["direction"]
+
+        # ── 1. Exchange-native close (SL or TP2 hit on Bybit) ──────────
+        if symbol not in live_positions:
+            closed     = client.fetch_closed_pnl(symbol) or {}
+            exit_price = closed.get("exit_price",   0.0)
+            pnl        = closed.get("realized_pnl", 0.0)
+            tp1_hit    = trade.get("tp1_hit", False)
+
+            if tp1_hit:
+                reason = "tp2" if pnl > 0.01 else "tp1_then_stop"
+            else:
+                reason = "tp2" if pnl > 0.01 else "stop"
+
+            bal = client.get_usdt_balance() or 0.0
+            qty = trade["qty"] if not tp1_hit else round(trade["qty"] / 2, 6)
+            excel_logger.log_trade_close(
+                trade["trade_id"], symbol, reason.upper(),
+                qty, exit_price, pnl, bal, notes="exchange_native",
+            )
+            telegram.send_trade_close(
+                symbol, direction, trade["entry_price"], exit_price, pnl, bal, reason,
+            )
+
+            daily_stats["pnl"] += pnl
+            if pnl > 0:
+                daily_stats["wins"] += 1
+            else:
+                daily_stats["losses"] += 1
+                if not tp1_hit:   # only full stops get a cooldown
+                    avoid_until[symbol] = (
+                        datetime.now(timezone.utc) + timedelta(hours=STOP_COOLDOWN_HOURS)
+                    )
+                    logger.info("12h stop cooldown set for %s", symbol)
+
+            del open_trades[symbol]
+            _save_state()
+            logger.info("Exchange-closed %s: reason=%s pnl=%.2f", symbol, reason, pnl)
+            continue   # nothing more to do for this symbol
+
+        # ── 2. TP1 partial close (Task 6) ──────────────────────────────
+        # ── 3. Trend exit (Task 7) ──────────────────────────────────────
+
 # ---------------------------------------------------------------------------
 # Core strategy loop
 # ---------------------------------------------------------------------------

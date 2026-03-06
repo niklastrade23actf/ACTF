@@ -133,3 +133,57 @@ def test_reconcile_keeps_unknown_manual_position_without_adding(tmp_path, monkey
 
     # Must NOT have been added
     assert "ETH/USDT:USDT" not in main.open_trades
+
+
+# ---------------------------------------------------------------------------
+# manage_open_trades — exchange-native close
+# ---------------------------------------------------------------------------
+
+def test_manage_exchange_closed_stop_updates_stats_and_cooldown(tmp_path, monkeypatch):
+    """
+    When a position disappears from the exchange with negative PnL, it should
+    be classified as a stop-loss, daily_stats updated, and a 12h cooldown set.
+    """
+    monkeypatch.setattr("main.STATE_PATH", tmp_path / "state.json")
+    main.open_trades["BTC/USDT:USDT"] = dict(SAMPLE_TRADE)
+
+    mock_client = MagicMock()
+    mock_client.get_open_positions.return_value = []   # position gone
+    mock_client.fetch_closed_pnl.return_value = {
+        "exit_price": 40500.0, "realized_pnl": -35.0, "close_reason": "StopLoss"
+    }
+    mock_client.get_usdt_balance.return_value = 965.0
+
+    with patch.object(main, "client",       mock_client), \
+         patch.object(main, "excel_logger", MagicMock()), \
+         patch.object(main, "telegram",     MagicMock()):
+        main.manage_open_trades()
+
+    assert "BTC/USDT:USDT" not in main.open_trades
+    assert main.daily_stats["pnl"] == pytest.approx(-35.0)
+    assert main.daily_stats["losses"] == 1
+    assert main.daily_stats["wins"]   == 0
+    assert "BTC/USDT:USDT" in main.avoid_until   # cooldown set
+
+
+def test_manage_exchange_closed_tp2_logged_as_win(tmp_path, monkeypatch):
+    """A positive PnL exchange close should be a win with no cooldown."""
+    monkeypatch.setattr("main.STATE_PATH", tmp_path / "state.json")
+    main.open_trades["SOL/USDT:USDT"] = dict(SAMPLE_TRADE)
+
+    mock_client = MagicMock()
+    mock_client.get_open_positions.return_value = []
+    mock_client.fetch_closed_pnl.return_value = {
+        "exit_price": 49500.0, "realized_pnl": 200.0, "close_reason": "TakeProfit"
+    }
+    mock_client.get_usdt_balance.return_value = 1200.0
+
+    with patch.object(main, "client",       mock_client), \
+         patch.object(main, "excel_logger", MagicMock()), \
+         patch.object(main, "telegram",     MagicMock()):
+        main.manage_open_trades()
+
+    assert "SOL/USDT:USDT" not in main.open_trades
+    assert main.daily_stats["wins"]   == 1
+    assert main.daily_stats["losses"] == 0
+    assert "SOL/USDT:USDT" not in main.avoid_until  # no cooldown for wins
