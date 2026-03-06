@@ -89,3 +89,47 @@ def test_save_state_writes_atomically(tmp_path, monkeypatch):
     # state file must exist and be valid JSON
     data = json.loads(state_path.read_text())
     assert "SOL/USDT:USDT" in data["open_trades"]
+
+
+# ---------------------------------------------------------------------------
+# Startup reconciliation
+# ---------------------------------------------------------------------------
+
+def test_reconcile_removes_ghost_trade_closed_on_exchange(tmp_path, monkeypatch):
+    """
+    A trade tracked in open_trades but absent on exchange was closed while the
+    bot was offline — it must be removed and a Telegram warning sent.
+    """
+    monkeypatch.setattr("main.STATE_PATH", tmp_path / "state.json")
+    main.open_trades["BTC/USDT:USDT"] = dict(SAMPLE_TRADE)
+
+    mock_client = MagicMock()
+    mock_client.get_open_positions.return_value = []   # no live positions
+    mock_client.get_usdt_balance.return_value = 1000.0
+
+    with patch.object(main, "client",       mock_client), \
+         patch.object(main, "telegram",     MagicMock()), \
+         patch.object(main, "excel_logger", MagicMock()):
+        main._reconcile_on_startup()
+
+    assert "BTC/USDT:USDT" not in main.open_trades
+
+
+def test_reconcile_keeps_unknown_manual_position_without_adding(tmp_path, monkeypatch):
+    """
+    A position on exchange NOT in open_trades is a manual/external trade —
+    it must be logged as a warning only; never added to tracking.
+    """
+    monkeypatch.setattr("main.STATE_PATH", tmp_path / "state.json")
+    # open_trades is empty (no bot-tracked positions)
+
+    mock_client = MagicMock()
+    mock_client.get_open_positions.return_value = [
+        {"symbol": "ETH/USDT:USDT", "side": "long", "contracts": 1.0}
+    ]
+
+    with patch.object(main, "client", mock_client):
+        main._reconcile_on_startup()
+
+    # Must NOT have been added
+    assert "ETH/USDT:USDT" not in main.open_trades

@@ -159,6 +159,45 @@ def _load_state() -> None:
         logger.warning("Failed to load state file (%s) — starting fresh: %s", STATE_PATH, exc)
 
 
+
+def _reconcile_on_startup() -> None:
+    """
+    Cross-check state.json against live Bybit positions immediately on startup.
+
+    - Tracked trade absent from exchange → closed while offline; remove + notify.
+    - Exchange position absent from tracking → manual trade; warn only, do NOT add.
+    """
+    live_positions = {
+        p["symbol"]: p
+        for p in (client.get_open_positions() or [])
+    }
+
+    for symbol in list(open_trades.keys()):
+        if symbol not in live_positions:
+            logger.warning(
+                "RECONCILE: %s in state but not on exchange — "
+                "closed while bot was offline; removing from tracking.",
+                symbol,
+            )
+            trade = open_trades[symbol]
+            bal = client.get_usdt_balance() or 0.0
+            telegram.send_trade_close(
+                symbol, trade["direction"], trade["entry_price"],
+                exit_price=0.0, pnl=0.0, balance=bal, reason="closed_offline",
+            )
+            del open_trades[symbol]
+
+    for symbol in live_positions:
+        if symbol not in open_trades:
+            logger.warning(
+                "RECONCILE: %s on exchange but not in state — "
+                "possible manual trade; not adding to bot tracking.",
+                symbol,
+            )
+
+    _save_state()
+    logger.info("Reconciliation complete — tracking %d positions", len(open_trades))
+
 # ---------------------------------------------------------------------------
 # Core strategy loop
 # ---------------------------------------------------------------------------
