@@ -173,3 +173,29 @@ class BybitClient:
         except Exception as exc:
             logger.warning("fetch_closed_pnl failed for %s: %s", symbol, exc)
             return None
+
+    def modify_stop_loss(self, symbol: str, direction: str, new_sl_price: float) -> bool:
+        """
+        Amend the stop-loss on an open position (e.g. move to breakeven after TP1).
+
+        Args:
+            symbol:       CCXT-format symbol, e.g. "BTC/USDT:USDT"
+            direction:    "long" or "short" (unused by Bybit but kept for logging context)
+            new_sl_price: New stop-loss price
+
+        Returns True on success, False on any error (error is logged, not raised).
+        Note: Bybit one-way position mode requires positionIdx=0.
+        """
+        try:
+            self.exchange.private_post_v5_position_trading_stop({
+                "category":    "linear",
+                "symbol":      self._bybit_symbol(symbol),
+                "stopLoss":    str(new_sl_price),
+                "slTriggerBy": "MarkPrice",
+                "positionIdx": 0,
+            })
+            logger.info("SL amended for %s → %.4f", symbol, new_sl_price)
+            return True
+        except Exception as exc:
+            logger.warning("modify_stop_loss failed for %s: %s", symbol, exc)
+            return False

@@ -101,3 +101,31 @@ def test_fetch_closed_pnl_returns_none_on_api_error():
     c.exchange = MagicMock()
     c.exchange.private_get_v5_position_closed_pnl.side_effect = Exception("network error")
     assert c.fetch_closed_pnl("BTC/USDT:USDT") is None  # never raises
+
+
+def test_modify_stop_loss_calls_trading_stop_endpoint():
+    from src.exchange.bybit_client import BybitClient
+    from unittest.mock import MagicMock, call
+    c = BybitClient()
+    c.exchange = MagicMock()
+    c.exchange.private_post_v5_position_trading_stop.return_value = {"retCode": 0}
+
+    result = c.modify_stop_loss("BTC/USDT:USDT", "long", 42000.0)
+
+    assert result is True
+    c.exchange.private_post_v5_position_trading_stop.assert_called_once_with({
+        "category": "linear",
+        "symbol": "BTCUSDT",
+        "stopLoss": "42000.0",
+        "slTriggerBy": "MarkPrice",
+        "positionIdx": 0,
+    })
+
+
+def test_modify_stop_loss_returns_false_on_api_error():
+    from src.exchange.bybit_client import BybitClient
+    from unittest.mock import MagicMock
+    c = BybitClient()
+    c.exchange = MagicMock()
+    c.exchange.private_post_v5_position_trading_stop.side_effect = Exception("rejected")
+    assert c.modify_stop_loss("BTC/USDT:USDT", "long", 42000.0) is False  # never raises
